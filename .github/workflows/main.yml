@@ -6,10 +6,12 @@ on:
         appVersion:
           description: 'FModel Version And Release Tag'
           required: true
-          default: '4.0.X.X'
+          default: '4.0.0.3'
 
 jobs:
   build:
+    permissions:
+      contents: read
     runs-on: windows-latest
 
     steps:
@@ -27,22 +29,33 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: .NET Restore
-        run: dotnet restore FModel
+        run: dotnet restore "./FModel/FModel.slnx" -r win-x64
 
       - name: .NET Publish
-        run: dotnet publish FModel -c Release --no-self-contained -r win-x64 -f net10.0-windows -o "./FModel/bin/Publish/" -p:PublishReadyToRun=false -p:PublishSingleFile=true -p:DebugType=None -p:GenerateDocumentationFile=false -p:DebugSymbols=false -p:AssemblyVersion=${{ github.event.inputs.appVersion }} -p:FileVersion=${{ github.event.inputs.appVersion }}
+        env:
+          APP_VERSION: ${{ inputs.appVersion }}
+        run: dotnet publish "./FModel/FModel.csproj" -c Release --no-restore --no-self-contained -r win-x64 -f net10.0-windows -o "./FModel/bin/Publish/" -p:PublishReadyToRun=false -p:PublishSingleFile=true -p:DebugType=None -p:GenerateDocumentationFile=false -p:DebugSymbols=false -p:AssemblyVersion="$env:APP_VERSION" -p:FileVersion="$env:APP_VERSION"
 
       - name: ZIP File
-        uses: papeloto/action-zip@v1.2
-        with:
-          files: ./FModel/bin/Publish/FModel.exe
-          dest: FModel.zip # will end up in working directory not the Publish folder
+        run: Compress-Archive -Path ./FModel/bin/Publish/FModel.exe -DestinationPath FModel.zip
 
-      - name: GIT Release
-        uses: marvinpinto/action-automatic-releases@latest
+      - uses: actions/upload-artifact@v4
         with:
-          title: "FModel v${{ github.event.inputs.appVersion }}"
-          automatic_release_tag: ${{ github.event.inputs.appVersion }}
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          prerelease: false
-          files: FModel.zip
+          name: FModel
+          path: FModel.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FModel
+      - name: GIT Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ inputs.appVersion }}
+        run: gh release create "$APP_VERSION" FModel.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "FModel v$APP_VERSION" --notes "Windows x64 build from $GITHUB_SHA (.NET 10 Desktop Runtime required)."
